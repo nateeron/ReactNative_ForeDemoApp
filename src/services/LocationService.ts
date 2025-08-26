@@ -1,86 +1,46 @@
 import * as Location from 'expo-location';
 import { Platform, Alert } from 'react-native';
-import { Location } from '@store/slices/locationSlice';
+import { Location as LocationType } from '../types/location';
 
 class LocationService {
-  private watchId: number | null = null;
-  private locationCallback: ((location: Location) => void) | null = null;
+  private watchId: Location.LocationSubscription | null = null;
+  private locationCallback: ((location: LocationType) => void) | null = null;
 
   async requestPermissions(): Promise<boolean> {
-    if (Platform.OS === 'ios') {
-      const auth = await this.requestIOSPermission();
-      return auth === 'granted';
-    } else {
-      const granted = await PermissionsAndroid.request(
-        PermissionsAndroid.PERMISSIONS.ACCESS_FINE_LOCATION,
-        {
-          title: 'Location Permission',
-          message: 'This app needs access to your location to provide location-based features.',
-          buttonNeutral: 'Ask Me Later',
-          buttonNegative: 'Cancel',
-          buttonPositive: 'OK',
-        }
-      );
-      return granted === PermissionsAndroid.RESULTS.GRANTED;
-    }
-  }
-
-  private async requestIOSPermission(): Promise<string> {
-    return new Promise((resolve) => {
-      Geolocation.requestAuthorization('whenInUse', (status) => {
-        resolve(status);
-      });
-    });
+    const { status } = await Location.requestForegroundPermissionsAsync();
+    return status === 'granted';
   }
 
   async checkPermissions(): Promise<{ location: boolean; backgroundLocation: boolean }> {
-    if (Platform.OS === 'ios') {
-      const status = await this.requestIOSPermission();
+    const foregroundStatus = await Location.getForegroundPermissionsAsync();
+    const backgroundStatus = await Location.getBackgroundPermissionsAsync();
+    
+    return {
+      location: foregroundStatus.status === 'granted',
+      backgroundLocation: backgroundStatus.status === 'granted',
+    };
+  }
+
+  async getCurrentLocation(): Promise<LocationType> {
+    try {
+      const location = await Location.getCurrentPositionAsync({
+        accuracy: Location.Accuracy.High,
+      });
+      
       return {
-        location: status === 'granted',
-        backgroundLocation: status === 'granted',
+        latitude: location.coords.latitude,
+        longitude: location.coords.longitude,
+        accuracy: location.coords.accuracy ?? undefined,
+        timestamp: location.timestamp,
+        speed: location.coords.speed ?? undefined,
+        heading: location.coords.heading ?? undefined,
       };
-    } else {
-      const locationGranted = await PermissionsAndroid.check(
-        PermissionsAndroid.PERMISSIONS.ACCESS_FINE_LOCATION
-      );
-      const backgroundGranted = await PermissionsAndroid.check(
-        PermissionsAndroid.PERMISSIONS.ACCESS_BACKGROUND_LOCATION
-      );
-      return {
-        location: locationGranted,
-        backgroundLocation: backgroundGranted,
-      };
+    } catch (error: any) {
+      throw new Error(error.message);
     }
   }
 
-  async getCurrentLocation(): Promise<Location> {
-    return new Promise((resolve, reject) => {
-      Geolocation.getCurrentPosition(
-        (position) => {
-          const location: Location = {
-            latitude: position.coords.latitude,
-            longitude: position.coords.longitude,
-            accuracy: position.coords.accuracy,
-            timestamp: position.timestamp,
-            speed: position.coords.speed || undefined,
-            heading: position.coords.heading || undefined,
-          };
-          resolve(location);
-        },
-        (error) => {
-          reject(new Error(error.message));
-        },
-        {
-          enableHighAccuracy: true,
-          timeout: 15000,
-          maximumAge: 10000,
-        }
-      );
-    });
-  }
-
-  async startTracking(callback: (location: Location) => void): Promise<void> {
+  async startTracking(callback: (location: LocationType) => void): Promise<void> {
     const hasPermission = await this.requestPermissions();
     if (!hasPermission) {
       throw new Error('Location permission not granted');
@@ -88,42 +48,38 @@ class LocationService {
 
     this.locationCallback = callback;
 
-    this.watchId = Geolocation.watchPosition(
-      (position) => {
-        const location: Location = {
-          latitude: position.coords.latitude,
-          longitude: position.coords.longitude,
-          accuracy: position.coords.accuracy,
-          timestamp: position.timestamp,
-          speed: position.coords.speed || undefined,
-          heading: position.coords.heading || undefined,
+    this.watchId = await Location.watchPositionAsync(
+      {
+        accuracy: Location.Accuracy.High,
+        distanceInterval: 10, // Update every 10 meters
+        timeInterval: 5000, // Update every 5 seconds
+      },
+      (location) => {
+        const locationData: LocationType = {
+          latitude: location.coords.latitude,
+          longitude: location.coords.longitude,
+          accuracy: location.coords.accuracy ?? undefined,
+          timestamp: location.timestamp,
+          speed: location.coords.speed ?? undefined,
+          heading: location.coords.heading ?? undefined,
         };
         
         if (this.locationCallback) {
-          this.locationCallback(location);
+          this.locationCallback(locationData);
         }
-      },
-      (error) => {
-        console.error('Location tracking error:', error);
-      },
-      {
-        enableHighAccuracy: true,
-        distanceFilter: 10, // Update every 10 meters
-        interval: 5000, // Update every 5 seconds
-        fastestInterval: 2000, // Fastest update every 2 seconds
       }
     );
   }
 
   async stopTracking(): Promise<void> {
     if (this.watchId !== null) {
-      Geolocation.clearWatch(this.watchId);
+      this.watchId.remove();
       this.watchId = null;
       this.locationCallback = null;
     }
   }
 
-  async getLocationHistory(): Promise<Location[]> {
+  async getLocationHistory(): Promise<LocationType[]> {
     // This would typically fetch from local storage or API
     // For now, return empty array
     return [];

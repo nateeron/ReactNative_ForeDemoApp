@@ -1,14 +1,6 @@
 import { createSlice, createAsyncThunk, PayloadAction } from '@reduxjs/toolkit';
-import { LocationService } from '@services/LocationService';
-
-export interface Location {
-  latitude: number;
-  longitude: number;
-  accuracy?: number;
-  timestamp: number;
-  speed?: number;
-  heading?: number;
-}
+import { locationService } from '@services/LocationService';
+import { Location, LocationPermissions } from '../../types/location';
 
 export interface LocationState {
   currentLocation: Location | null;
@@ -16,10 +8,7 @@ export interface LocationState {
   isTracking: boolean;
   loading: boolean;
   error: string | null;
-  permissions: {
-    location: boolean;
-    backgroundLocation: boolean;
-  };
+  permissions: LocationPermissions;
 }
 
 const initialState: LocationState = {
@@ -38,7 +27,7 @@ export const getCurrentLocation = createAsyncThunk(
   'location/getCurrent',
   async (_, { rejectWithValue }) => {
     try {
-      const location = await LocationService.getCurrentLocation();
+      const location = await locationService.getCurrentLocation();
       return location;
     } catch (error: any) {
       return rejectWithValue(error.message);
@@ -48,9 +37,9 @@ export const getCurrentLocation = createAsyncThunk(
 
 export const startLocationTracking = createAsyncThunk(
   'location/startTracking',
-  async (_, { rejectWithValue }) => {
+  async (callback: (location: Location) => void, { rejectWithValue }) => {
     try {
-      await LocationService.startTracking();
+      await locationService.startTracking(callback);
       return null;
     } catch (error: any) {
       return rejectWithValue(error.message);
@@ -62,7 +51,7 @@ export const stopLocationTracking = createAsyncThunk(
   'location/stopTracking',
   async (_, { rejectWithValue }) => {
     try {
-      await LocationService.stopTracking();
+      await locationService.stopTracking();
       return null;
     } catch (error: any) {
       return rejectWithValue(error.message);
@@ -74,7 +63,7 @@ export const checkLocationPermissions = createAsyncThunk(
   'location/checkPermissions',
   async (_, { rejectWithValue }) => {
     try {
-      const permissions = await LocationService.checkPermissions();
+      const permissions = await locationService.checkPermissions();
       return permissions;
     } catch (error: any) {
       return rejectWithValue(error.message);
